@@ -182,6 +182,7 @@ pub fn calc_live(self: *FLIR) !void {
     }
 
     // step 3: mark the instructions which kill a live range, which will be used by regalloc
+    // also calculate the maximum register pressure of every loop
     for (self.n.items, 0..) |*n, ni| {
         // transpose the node.live_in[vreg] bitfield into vreg.live_in[node] bitfield
         for (self.vregs.items, 0..) |*v, vi| {
@@ -199,26 +200,49 @@ pub fn calc_live(self: *FLIR) !void {
         for (n.s) |s| {
             live_out |= self.n.items[s].live_in;
         }
+        var n_live_intptr: u16 = @popCount(live_out);
         var killed: VRegFlag = n.live_in & ~live_out;
 
         {
             var listit = n.putphi_list;
             while (listit != NoRef) {
                 const i = self.iref(listit) orelse return error.FLIRError;
-                mark_ops_who_kill(self, i, &killed);
+                mark_ops_who_kill(self, i, &killed, &n_live_intptr);
                 listit = i.next;
             }
         }
 
+        var max_n_live_intptr = n_live_intptr;
+
         var it = self.ins_iterator_rev(n.lastblk);
         while (it.next_rev()) |item| {
-            mark_ops_who_kill(self, item.i, &killed);
+            // NOTE: assumes that if there is at least one killed arg,
+            // it could fit the result. but consider "sar free_reg, fixed_rcx"
+            if (item.i.f.is_vreg or item.i.f.killed) {
+                n_live_intptr -= 1;
+            }
+            mark_ops_who_kill(self, item.i, &killed, &n_live_intptr);
             var opnext = item.i.next_as_op();
             while (opnext != NoRef) {
                 const ii = self.iref(opnext) orelse return error.FLIRError;
-                mark_ops_who_kill(self, ii, &killed);
+                mark_ops_who_kill(self, ii, &killed, &n_live_intptr);
                 opnext = ii.next;
             }
+
+            max_n_live_intptr = @max(max_n_live_intptr, n_live_intptr);
+        }
+
+        //if (n_live_intptr != @popCount(n.live_in)) @panic("assume chaos");
+
+        // phis can only decrease n_live_intptr, no need to process them
+        // this is guaranteed to make max count flow upwards in the loop tree
+        n.max_pressure_maybe_loop = @max(n.max_pressure_maybe_loop, max_n_live_intptr);
+        if (n.loop > 0) {
+            self.n.items[n.loop].max_pressure_maybe_loop = @max(self.n.items[n.loop].max_pressure_maybe_loop, n.max_pressure_maybe_loop);
+        }
+
+        if (n.is_header) {
+            std.debug.print("HEDAD {} (parent {}) has MAX {}\n", .{ ni, n.loop, n.max_pressure_maybe_loop });
         }
     }
 }
@@ -286,10 +310,10 @@ fn mark_ops_as_used(self: *FLIR, i: *Inst, live: *VRegFlag, used: *VRegFlag, neg
     }
 }
 
-fn mark_ops_who_kill(self: *FLIR, i: *Inst, killed: *VRegFlag) void {
+fn mark_ops_who_kill(self: *FLIR, i: *Inst, killed: *VRegFlag, n_live_intptr: *u16) void {
     for (i.ops(false), 0..) |op, i_op| {
-        var kill: bool = false;
         if (self.iref(op)) |ref| {
+            var kill: bool = false;
             if (ref.vreg()) |vreg| {
                 const bit = vreg_flag(@intCast(vreg));
                 if ((killed.* & bit) != 0) {
@@ -302,14 +326,18 @@ fn mark_ops_who_kill(self: *FLIR, i: *Inst, killed: *VRegFlag) void {
                     kill = true;
                 }
             }
-        }
-        if (kill) {
-            if (i_op == 2) {
-                i.f.kill_op3 = true;
-            } else if (i_op == 1) {
-                i.f.kill_op2 = true;
-            } else {
-                i.f.kill_op1 = true;
+            if (kill) {
+                if (ref.res_type() == .intptr) {
+                    // NOTE: this assumes the "pessimisic" definition, see the comment at kill_op1 in inst.zig
+                    n_live_intptr.* += 1;
+                }
+                if (i_op == 2) {
+                    i.f.kill_op3 = true;
+                } else if (i_op == 1) {
+                    i.f.kill_op2 = true;
+                } else {
+                    i.f.kill_op1 = true;
+                }
             }
         }
     }

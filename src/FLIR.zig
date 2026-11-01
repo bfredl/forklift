@@ -141,6 +141,9 @@ pub const Node = struct {
     // when n.is_header, this is for vregs used ANYWHERE in the loop, otherwise in the block
     used_vregs_maybe_loop: VRegFlag = 0, // TODO: globally allocate a [n_nodes*nvreg] multibitset
 
+    // only for intregs, same as before, loop headers are for entire loop
+    max_pressure_maybe_loop: u16 = 0,
+
     loop: u16 = 0,
     rpolink: u8 = 0,
     is_header: bool = false, // if true, loop refers to parent loop
