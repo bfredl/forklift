@@ -624,7 +624,7 @@ fn do_parse(self: *CFOScript) !bool {
             break;
         }
     }
-    const did_ret = self.block();
+    const did_ret = try self.block();
     try self.t.expect_char('}');
     try self.t.lbrk();
     return did_ret;

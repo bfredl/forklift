@@ -83,7 +83,7 @@ vregs: ArrayList(struct {
 }) = .empty,
 
 // 8-byte slots in stack frame
-nslots: u8 = 0,
+nslots: u16 = 0,
 nsave: u8 = 0,
 codegen_has_call: bool = false, // .call remaining after analysis
 ndf: u16 = 0,
@@ -1013,9 +1013,9 @@ pub fn defNode(self: *FLIR, i: *Inst) !u16 {
     };
 }
 
-pub fn alloc(self: *FLIR, node: u16, size: u8) !u16 {
-    if (self.nslots == 255) {
-        return error.OutOfMemory; // TODO: yes, but actually no
+pub fn alloc(self: *FLIR, node: u16, size: u16) !u16 {
+    if (self.nslots == 1024) { // UNPRESIDENTED: we probably want to allow even more
+        return error.OutOfMemory;
     }
     const slot = self.nslots + size - 1;
     self.nslots += size;

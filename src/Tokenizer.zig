@@ -96,7 +96,7 @@ pub fn expect_char(self: *Self, char: u8) ParseError!void {
     if (self.nonws() == char) {
         self.pos += 1;
     } else {
-        print("expected '{c}'\n", .{char});
+        print("ParseError: expected '{c}'\n", .{char});
         return error.ParseError;
     }
 }

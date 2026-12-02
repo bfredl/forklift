@@ -1,5 +1,30 @@
 func main(data, len) {
-  vars x, y;
+  vars num, pos, i, any;
+  let table = %alloc 1000;
+  i = 0;
+  loop {
+     table[i] = 0;
+     i = i + 1;
+     if(i >= 1000) break;
+  }
+  pos = 0;
+  loop {
+    num = 0;
+    any = 0;
+    loop {
+      let byte = @data[pos];
+      let token = byte - 48;
+      pos = pos + 1;
+      if (token |> 9) break;
+      num = token + (num*10);
+      any = 1;
+    }
 
-  return len;
+    if (any != 0) {
+       table[num] = @table[num] + 1;
+    }
+
+    if (pos >= len) break;
+  }
+  return @table[222];
 }
