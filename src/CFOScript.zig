@@ -19,8 +19,8 @@ const defs = @import("./defs.zig");
 const codegen = @import("./codegen.zig");
 const codegen_bpf = @import("./codegen_bpf.zig").codegen;
 
-const Self = @This();
-const ParseError = error{ ParseError, SyntaxError, OutOfMemory, FLIRError, UndefinedName, TooManyArgs, TypeError, WIPError };
+const CFOScript = @This();
+const ParseError = error{ ParseError, SyntaxError, OutOfMemory, FLIRError, TooManyArgs, TypeError, WIPError };
 const SpecType = defs.SpecType;
 
 // NOTE: currently "int_ctx" doesn't affect reads beyond upcast into quadword for further aritmethic
@@ -57,18 +57,20 @@ const Loop = struct {
     next: ?*const Loop,
 };
 
+fn parseError(comptime fmt: []const u8, args: anytype) ParseError {
+    print("ParseError: ", .{});
+    print(fmt, args);
+    return error.ParseError;
+}
+
 fn require(val: anytype, what: []const u8) ParseError!@TypeOf(val.?) {
-    return val orelse {
-        print("missing {s}\n", .{what});
-        return error.ParseError;
-    };
+    return val orelse parseError("missing {s}\n", .{what});
 }
 
 pub fn nonexisting(map: anytype, key: []const u8, what: []const u8, gpa: Allocator) ParseError!@TypeOf(map.getPtr(key).?) {
     const item = try map.getOrPut(gpa, key);
     if (item.found_existing) {
-        print("duplicate {s} {s}!\n", .{ what, key });
-        return error.ParseError;
+        return parseError("duplicate {s} {s}!\n", .{ what, key });
     }
     // NON-EXIST-ENT!
     return item.value_ptr;
@@ -77,19 +79,17 @@ pub fn nonexisting(map: anytype, key: []const u8, what: []const u8, gpa: Allocat
 fn nonexisting_obj(mod: *CFOModule, key: []const u8) ParseError!*CFOModule.RTObject {
     const item = try mod.put_nonexisting(key);
     return item orelse {
-        print("duplicate {s} {s}!\n", .{ "object", key });
-        return error.ParseError;
+        return parseError("duplicate {s} {s}!\n", .{ "object", key });
     };
 }
 
-pub fn expr_0(self: *Self, type_ctx: SpecType) !?u16 {
+pub fn expr_0(self: *CFOScript, type_ctx: SpecType) !?u16 {
     const char = self.t.nonws() orelse return null;
     switch (char) {
         'a'...'z', 'A'...'Z' => {
             const name = try self.t.identifier();
             const obj = self.vars.get(name) orelse {
-                print("unknown var: {s}\n", .{name});
-                return error.UndefinedName;
+                return parseError("unknown var: {s}\n", .{name});
             };
             return obj.ref;
         },
@@ -148,7 +148,7 @@ pub fn expr_0(self: *Self, type_ctx: SpecType) !?u16 {
     }
 }
 
-pub fn expr_2(self: *Self, type_ctx: SpecType) !?u16 {
+pub fn expr_2(self: *CFOScript, type_ctx: SpecType) !?u16 {
     var val = (try self.expr_0(type_ctx)) orelse return null;
     while (self.t.nonws()) |char| {
         if (f_ctx(type_ctx)) |fmode| {
@@ -187,7 +187,7 @@ pub fn expr_2(self: *Self, type_ctx: SpecType) !?u16 {
     return val;
 }
 
-pub fn expr_3(self: *Self, type_ctx: SpecType) !?u16 {
+pub fn expr_3(self: *CFOScript, type_ctx: SpecType) !?u16 {
     var val = (try self.expr_2(type_ctx)) orelse return null;
     while (self.t.nonws()) |char| {
         if (self.t.peek_operator()) |op| {
@@ -221,17 +221,17 @@ pub fn expr_3(self: *Self, type_ctx: SpecType) !?u16 {
 }
 
 // BULL: not even used for args..
-pub fn arg_expr(self: *Self, type_ctx: SpecType) ParseError!u16 {
+pub fn arg_expr(self: *CFOScript, type_ctx: SpecType) ParseError!u16 {
     return (try self.expr_3(type_ctx)) orelse return error.SyntaxError;
 }
 
-pub fn expr_bpf_map(self: *Self, is_value: bool) !u16 {
+pub fn expr_bpf_map(self: *CFOScript, is_value: bool) !u16 {
     const name = self.t.keyword() orelse return error.ParseError;
-    const id = self.mod.objs_map.get(name) orelse return error.UndefinedName;
+    const id = self.mod.objs_map.get(name) orelse return error.ParseError;
     return self.ir.bpf_load_map(self.curnode, @intCast(id), is_value);
 }
 
-pub fn expr_toplevel(self: *Self, type_ctx: SpecType) !u16 {
+pub fn expr_toplevel(self: *CFOScript, type_ctx: SpecType) !u16 {
     if (try self.t.prefixed('$')) |kind| {
         return self.call_expr(type_ctx, kind);
     } else if (try self.t.prefixed('%')) |kind| {
@@ -254,18 +254,17 @@ pub fn expr_toplevel(self: *Self, type_ctx: SpecType) !u16 {
 
 fn requireEnumKey(comptime T: type, key: []const u8, klagel: []const u8) !T {
     return meta.stringToEnum(T, key) orelse {
-        print("{s}: '{s}'\n", .{ klagel, key });
-        return error.ParseError;
+        return parseError("{s}: '{s}'\n", .{ klagel, key });
     };
 }
 
-pub fn call_expr(self: *Self, type_ctx: SpecType, kind: []const u8) !u16 {
+pub fn call_expr(self: *CFOScript, type_ctx: SpecType, kind: []const u8) !u16 {
     const calltype: defs.CallKind, const callwhat = target: {
         if (type_ctx != .intptr) return error.TypeError;
 
         if (mem.eql(u8, kind, "near")) {
             const name = self.t.keyword() orelse return error.ParseError;
-            const idx = self.mod.lookup_obj(name) orelse return error.UndefinedName;
+            const idx = self.mod.lookup_obj(name) orelse return error.ParseError;
             const off = self.mod.get_func_off(idx) orelse return error.TypeError;
             break :target .{ .near, try self.ir.const_uint(off) };
         } else if (mem.eql(u8, kind, "sys")) {
@@ -344,7 +343,7 @@ pub fn cond_op(op: []const u8) ?defs.IntCond {
 }
 
 // currently not integrated with expr ( "let a = b < c" no good)
-pub fn cond_expr(self: *Self, typ: SpecType) !u16 {
+pub fn cond_expr(self: *CFOScript, typ: SpecType) !u16 {
     const left = try self.arg_expr(typ);
     const op_str = self.t.operator() orelse return error.SyntaxError;
     const op = cond_op(op_str) orelse return error.SyntaxError;
@@ -356,7 +355,7 @@ pub fn cond_expr(self: *Self, typ: SpecType) !u16 {
     }
 }
 
-pub fn braced_block(self: *Self) !?bool {
+pub fn braced_block(self: *CFOScript) !?bool {
     if (self.t.nonws() != '{') {
         return null;
     }
@@ -369,7 +368,7 @@ pub fn braced_block(self: *Self) !?bool {
     return did_ret;
 }
 
-pub fn loop(self: *Self) !void {
+pub fn loop(self: *CFOScript) !void {
     const entry = try self.ir.addNodeAfter(self.curnode, false);
     const exit = try self.ir.addNode();
 
@@ -389,7 +388,7 @@ pub fn loop(self: *Self) !void {
     self.curnode = exit;
 }
 
-pub fn break_stmt(self: *Self, branch: u1) !void {
+pub fn break_stmt(self: *CFOScript, branch: u1) !void {
     var step = self.t.num() orelse 1;
     try self.t.expect_char(';');
     try self.t.lbrk();
@@ -406,7 +405,7 @@ pub fn break_stmt(self: *Self, branch: u1) !void {
     return error.SyntaxError;
 }
 
-pub fn if_stmt(self: *Self) !void {
+pub fn if_stmt(self: *CFOScript) !void {
     const typ = try self.maybe_type() orelse int_ctx;
     try self.t.expect_char('(');
     _ = try self.cond_expr(typ);
@@ -452,7 +451,7 @@ pub fn if_stmt(self: *Self) !void {
     }
 }
 
-fn maybe_colon_type(self: *Self) !?SpecType {
+fn maybe_colon_type(self: *CFOScript) !?SpecType {
     if (self.t.nonws() == ':') {
         self.t.pos += 1;
         // once there is a :, the type is mandatory
@@ -462,7 +461,7 @@ fn maybe_colon_type(self: *Self) !?SpecType {
     return null;
 }
 
-fn maybe_type(self: *Self) !?SpecType {
+fn maybe_type(self: *CFOScript) !?SpecType {
     const first = self.t.nonws() orelse return null;
     if (!(first >= '0' and first <= '9') or self.t.pos + 2 >= self.t.str.len) return null;
     const second = self.t.str[self.t.pos + 1];
@@ -474,7 +473,7 @@ fn maybe_type(self: *Self) !?SpecType {
     return error.ParseError;
 }
 
-pub fn maybe_scale(self: *Self) !?u2 {
+pub fn maybe_scale(self: *CFOScript) !?u2 {
     const sep = self.t.nonws() orelse return null;
     if (sep != ',') return null;
     self.t.pos += 1;
@@ -489,7 +488,7 @@ pub fn maybe_scale(self: *Self) !?u2 {
     };
 }
 
-pub fn stmt(self: *Self) !?bool {
+pub fn stmt(self: *CFOScript) !?bool {
     const kw = self.t.keyword() orelse {
         const ret = try self.braced_block();
         if (ret) |_| try self.t.lbrk();
@@ -524,8 +523,7 @@ pub fn stmt(self: *Self) !?bool {
     } else {
         // try var or array assignment
         const v = self.vars.get(kw) orelse {
-            print("unknown name or keyword: {s}\n", .{kw});
-            return error.UndefinedName;
+            return parseError("unknown name or keyword: {s}\n", .{kw});
         };
 
         // TODO: rather @arrtype data[...] exprtypeA= val ??
@@ -566,7 +564,7 @@ pub fn stmt(self: *Self) !?bool {
     return did_ret;
 }
 
-fn block(self: *Self) !bool {
+fn block(self: *CFOScript) !bool {
     while (try self.stmt()) |res| {
         if (res) {
             return true;
@@ -575,7 +573,7 @@ fn block(self: *Self) !bool {
     return false;
 }
 
-fn scoped_block(self: *Self) ParseError!bool {
+fn scoped_block(self: *CFOScript) ParseError!bool {
     const base_len = self.vars.count();
     const did_ret = self.block();
 
@@ -588,7 +586,7 @@ fn scoped_block(self: *Self) ParseError!bool {
     return did_ret;
 }
 
-fn do_parse(self: *Self) !bool {
+fn do_parse(self: *CFOScript) !bool {
     try self.t.expect_char('(');
     while (self.t.keyword()) |name| {
         const item = try nonexisting(&self.vars, name, "argument", self.gpa);
@@ -634,7 +632,7 @@ fn do_parse(self: *Self) !bool {
 
 pub fn parse_func(mod: *CFOModule, ir: *FLIR, t: *Tokenizer, gpa: Allocator) !void {
     const curnode = try ir.addNode();
-    var self: Self = .{ .mod = mod, .ir = ir, .t = t.*, .curnode = curnode, .gpa = gpa, .vars = .empty };
+    var self: CFOScript = .{ .mod = mod, .ir = ir, .t = t.*, .curnode = curnode, .gpa = gpa, .vars = .empty };
     defer self.vars.deinit(gpa);
     defer t.* = self.t;
     // TODO: use did_ret for something?
@@ -707,8 +705,7 @@ pub fn parse_mod(mod: *CFOModule, gpa: Allocator, str: []const u8, opts: defs.CF
             const n_entries = try require(t.num(), "n_entries");
             // print("map '{s}' of kind {s}, key={}, val={}\n", .{ name, kind, key_size, val_size });
             const map_kind = meta.stringToEnum(BPF.MapType, kind) orelse {
-                print("unknown map kind: '{s}'\n", .{kind});
-                return error.ParseError;
+                return parseError("unknown map kind: '{s}'\n", .{kind});
             };
             obj_slot.* = .{ .bpf_map = .{ .fd = -1, .kind = map_kind, .key_size = @intCast(key_size), .val_size = @intCast(val_size), .n_entries = @intCast(n_entries) } };
             try t.lbrk();

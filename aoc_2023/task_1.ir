@@ -8,6 +8,7 @@ func main {
     first := 10;
     current := 0; // dummy init
     loop {
+
       if (x >= len) break;
       let byteval = data[x];
       let trydigit = byteval - 48;
