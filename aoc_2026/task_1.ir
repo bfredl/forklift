@@ -1,5 +1,5 @@
 func main(data, len) {
-  vars num, pos, i, any;
+  vars num, pos, i, any, ival, trip, trap, trul, itrip, itrap, itrul, swap;
   let table = %alloc 1000;
   i = 0;
   loop {
@@ -26,5 +26,41 @@ func main(data, len) {
 
     if (pos >= len) break;
   }
-  return @table[222];
+  trip = 0;
+  trap = 0;
+  trul = 0;
+  itrip = 0; // = UNDEF
+  itrap = 0; // = UNDEF
+  itrul = 0; // = UNDEF
+  i = 0;
+  loop {
+     ival = @table[i];
+
+     if (ival > trip) {
+        trip = ival;
+        itrip = i;
+        if (trip > trap) {
+          swap = trip;
+          trip = trap;
+          trap = swap;
+
+          swap = itrip;
+          itrip = itrap;
+          itrap = swap;
+          if (trap > trul) {
+            swap = trap;
+            trap = trul;
+            trul = swap;
+
+            swap = itrap;
+            itrap = itrul;
+            itrul = swap;
+          }
+        }
+     }
+     i = i + 1;
+     if(i >= 1000) break;
+  }
+
+  return itrip*itrap*itrul;
 }
