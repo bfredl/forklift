@@ -1,0 +1,5 @@
+func main(data, len) {
+  vars x, y;
+
+  return len;
+}

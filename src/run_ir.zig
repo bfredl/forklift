@@ -15,11 +15,12 @@ pub fn usage() void {
     print("no.\n", .{});
 }
 
-pub fn readall(io: std.Io, gpa: mem.Allocator, filename: []const u8) ![]u8 {
+pub fn readall(io: std.Io, gpa: mem.Allocator, filename: []const u8, strick_hack: bool) ![]u8 {
     const fil = try std.Io.Dir.cwd().openFile(io, filename, .{});
+
     const stat = try fil.stat(io);
     const size = std.math.cast(usize, stat.size) orelse return error.FileTooBig;
-    const buf = try gpa.alloc(u8, @max(size, 8192)); // hack: give some space for stdin:p
+    const buf = try gpa.alloc(u8, if (strick_hack) size else @max(size, 8192)); // hack: give some space for stdin:p
     if (try fil.readStreaming(io, &.{buf}) < size) {
         return error.IOError;
     }
@@ -64,17 +65,17 @@ pub fn main(init: std.process.Init) !void {
     const mode = @import("builtin").mode;
     var gpa = if (mode == .debug) init.gpa else init.arena.allocator();
 
-    const buf = try readall(io, gpa, filearg);
+    const buf = try readall(io, gpa, filearg, false);
     defer gpa.free(buf);
 
     const arg1 = firstarg: {
         if (argv.len <= nextarg) break :firstarg null;
         const span = mem.span(argv[nextarg]);
         nextarg += 1;
-        break :firstarg if (inline_arg1) span else try readall(io, gpa, span);
+        break :firstarg if (inline_arg1) span else try readall(io, gpa, span, true);
     };
     defer if (!inline_arg1) if (arg1) |b| gpa.free(b);
-    const inbuf2 = if (argv.len > nextarg) try readall(io, gpa, mem.span(argv[nextarg])) else null;
+    const inbuf2 = if (argv.len > nextarg) try readall(io, gpa, mem.span(argv[nextarg]), true) else null;
     defer if (inbuf2) |b| gpa.free(b);
 
     var module: @import("./CFOModule.zig") = try .init(gpa);
