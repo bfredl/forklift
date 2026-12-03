@@ -219,7 +219,9 @@ pub fn calc_live(self: *FLIR) !void {
             // NOTE: assumes that if there is at least one killed arg,
             // it could fit the result. but consider "sar free_reg, fixed_rcx"
             if (item.i.f.is_vreg or item.i.f.killed) {
-                n_live_intptr -= 1;
+                if (item.i.res_type() == .intptr) {
+                    n_live_intptr -= 1;
+                }
             }
             mark_ops_who_kill(self, item.i, &killed, &n_live_intptr);
             var opnext = item.i.next_as_op();

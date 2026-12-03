@@ -540,3 +540,84 @@ test "aoc 2023 4a: one row" {
     try expect(usize, 4, s_call(func, "Card 1: 41 48 19 22 17 | 19 22  6 31 17  9 48 53\n"));
     try expect(usize, 5, s_call(func, "Card 1: 41 48 19 22 17 | 19 22  6 31 17 19 48 53\n"));
 }
+
+test "aoc 2026 1b" {
+    var cfo = try parse_test(
+        \\func main(data, len) {
+        \\  vars num, pos, i, any, ival, trip, trap, trul, itrip, itrap, itrul, swap;
+        \\  let table = %alloc 1000; // ASSUMPTION: id:s up to 999
+        \\  i = 0;
+        \\  loop {
+        \\     table[i] = 0;
+        \\     i = i + 1;
+        \\     if(i >= 1000) break;
+        \\  }
+        \\  pos = 0;
+        \\  loop {
+        \\    num = 0;
+        \\    any = 0;
+        \\    loop {
+        \\      let byte = @data[pos];
+        \\      let token = byte - 48;
+        \\      pos = pos + 1;
+        \\      if (token |> 9) break;
+        \\      num = token + (num*10);
+        \\      any = 1;
+        \\    }
+        \\
+        \\    if (any != 0) {
+        \\       table[num] = @table[num] + 1;
+        \\    }
+        \\
+        \\    if (pos >= len) break;
+        \\  }
+        \\  trip = len;  // bogus number bigger than number of rows
+        \\  trap = len;
+        \\  trul = len;
+        \\  itrip = 0; // = UNDEF
+        \\  itrap = 0; // = UNDEF
+        \\  itrul = 0; // = UNDEF
+        \\  i = 0;
+        \\  loop {
+        \\     ival = @table[i];
+        \\
+        \\     if (ival > 0) {
+        \\       if (ival < trip) {
+        \\          trip = ival;
+        \\          itrip = i;
+        \\          if (trip < trap) {
+        \\            swap = trip;
+        \\            trip = trap;
+        \\            trap = swap;
+        \\
+        \\            swap = itrip;
+        \\            itrip = itrap;
+        \\            itrap = swap;
+        \\            if (trap < trul) {
+        \\              swap = trap;
+        \\              trap = trul;
+        \\              trul = swap;
+        \\
+        \\              swap = itrap;
+        \\              itrap = itrul;
+        \\              itrul = swap;
+        \\            }
+        \\          }
+        \\       }
+        \\     }
+        \\     i = i + 1;
+        \\     if(i >= 1000) break;
+        \\  }
+        \\
+        \\  return itrip*itrap*itrul;
+        \\}
+    );
+    defer cfo.deinit();
+    const func = cfo.get_ptr(0, SFunc);
+    const input = "57\n57\n55\n57\n76\n78\n57\n45\n43\n78\n43\n76\n43\n78\n57\n45\n57\n76\n43\n43\n76\n";
+    try expect(usize, 193050, s_call(func, input));
+    const input2 = "157\n157\n55\n157\n76\n78\n157\n245\n43\n78\n2\n2\n2\n2\n2\n2\n2\n2\n2\n2\n43\n76\n43\n78\n157\n245\n157\n76\n43\n43\n76\n";
+    try expect(usize, 1051050, s_call(func, input2));
+    const input3 = "157\n157\n55\n157\n76\n78\n157\n245\n43\n78\n2\n43\n76\n43\n78\n157\n245\n157\n76\n43\n43\n76\n";
+    try expect(usize, 26950, s_call(func, input3));
+}
