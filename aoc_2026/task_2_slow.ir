@@ -1,0 +1,28 @@
+func main(data, len) {
+  vars steps, pos, iptr;
+  let table = %alloc 1;  // 8 bytes:p
+  table[0] = 'r';
+  table[1] = 'o';
+  table[2] = 'y';
+  table[3] = 'g';
+  table[4] = 'b';
+  table[5] = 'v';
+  steps = 0;
+  pos = 0;
+  iptr = 0; // INSTRUCTION POINTER
+  loop {
+    steps = steps + 1;
+    pos = pos + 1;
+    if (pos == 6) {
+      pos = 0;
+    }
+
+    if (@table[pos] == @data[iptr]) {
+      iptr = iptr + 1;
+      if (iptr == len) break;
+      if (@data[iptr] == '
+') break; // LOUDLY CRYING FACE EMOJI
+    }
+  }
+  return steps;
+}
