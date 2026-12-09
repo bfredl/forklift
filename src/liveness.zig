@@ -216,7 +216,6 @@ pub fn calc_live(self: *FLIR) !void {
             }
 
             var max_n_live_intptr = n_live_intptr;
-            std.debug.print("at the end but GOING UP: {} has {} outgoing\n", .{ ni, max_n_live_intptr });
 
             var it = self.ins_iterator_rev(n.lastblk);
             while (it.next_rev()) |item| {
@@ -224,7 +223,6 @@ pub fn calc_live(self: *FLIR) !void {
                 // it could fit the result. but consider "sar free_reg, fixed_rcx"
                 if (item.i.f.is_vreg or item.i.f.killed) {
                     if (item.i.res_type() == .intptr) {
-                        std.debug.print("in {}: op %{} did unproduce 1\n", .{ ni, item.ref });
                         n_live_intptr -= 1;
                     }
                 }
@@ -237,7 +235,6 @@ pub fn calc_live(self: *FLIR) !void {
                 }
 
                 max_n_live_intptr = @max(max_n_live_intptr, n_live_intptr);
-                std.debug.print("MAXXEN {}\n", .{max_n_live_intptr});
             }
 
             //if (n_live_intptr != @popCount(n.live_in)) @panic("assume chaos");
@@ -246,7 +243,6 @@ pub fn calc_live(self: *FLIR) !void {
             // this is guaranteed to make max count flow upwards in the loop tree
             n.max_pressure_maybe_loop = @max(n.max_pressure_maybe_loop, max_n_live_intptr);
             if (n.loop > 0) {
-                std.debug.print("well, ni={} giving to loop={} that at least {}\n", .{ ni, n.loop, n.max_pressure_maybe_loop });
                 self.n.items[n.loop].max_pressure_maybe_loop = @max(self.n.items[n.loop].max_pressure_maybe_loop, n.max_pressure_maybe_loop);
             }
 
@@ -339,10 +335,8 @@ fn mark_ops_who_kill(self: *FLIR, i: *Inst, killed: *VRegFlag, n_live_intptr: *u
             }
             if (kill) {
                 if (ref.res_type() == .intptr) {
-                    std.debug.print("the op[{}] was %{} and unkilled\n", .{ i_op, op });
                     // NOTE: this assumes the "pessimisic" definition, see the comment at kill_op1 in inst.zig
                     n_live_intptr.* += 1;
-                    std.debug.print("so now {}, waow!\n", .{n_live_intptr.*});
                 }
                 if (i_op == 2) {
                     i.f.kill_op3 = true;
