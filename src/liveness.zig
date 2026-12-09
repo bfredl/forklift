@@ -183,68 +183,77 @@ pub fn calc_live(self: *FLIR) !void {
 
     // step 3: mark the instructions which kill a live range, which will be used by regalloc
     // also calculate the maximum register pressure of every loop
-    for (self.n.items, 0..) |*n, ni| {
-        // transpose the node.live_in[vreg] bitfield into vreg.live_in[node] bitfield
-        for (self.vregs.items, 0..) |*v, vi| {
-            if ((n.live_in & vreg_flag(@intCast(vi))) != 0) {
-                v.live_in |= node_flag(@intCast(ni));
-            }
-            if (false) {
-                if ((n.used_vregs_maybe_loop & vreg_flag(@intCast(vi))) != 0) {
-                    v.used |= node_flag(@intCast(ni));
+    {
+        var ni: u16 = uv(self.n.items.len - 1);
+        while (true) : (ni -= 1) {
+            const n = &self.n.items[ni];
+            // transpose the node.live_in[vreg] bitfield into vreg.live_in[node] bitfield
+            for (self.vregs.items, 0..) |*v, vi| {
+                if ((n.live_in & vreg_flag(@intCast(vi))) != 0) {
+                    v.live_in |= node_flag(@intCast(ni));
+                }
+                if (false) {
+                    if ((n.used_vregs_maybe_loop & vreg_flag(@intCast(vi))) != 0) {
+                        v.used |= node_flag(@intCast(ni));
+                    }
                 }
             }
-        }
 
-        var live_out: VRegFlag = 0;
-        for (n.s) |s| {
-            live_out |= self.n.items[s].live_in;
-        }
-        var n_live_intptr: u16 = @popCount(live_out);
-        var killed: VRegFlag = n.live_in & ~live_out;
-
-        {
-            var listit = n.putphi_list;
-            while (listit != NoRef) {
-                const i = self.iref(listit) orelse return error.FLIRError;
-                mark_ops_who_kill(self, i, &killed, &n_live_intptr);
-                listit = i.next;
+            var live_out: VRegFlag = 0;
+            for (n.s) |s| {
+                live_out |= self.n.items[s].live_in;
             }
-        }
+            var n_live_intptr: u16 = @popCount(live_out);
+            var killed: VRegFlag = n.live_in & ~live_out;
 
-        var max_n_live_intptr = n_live_intptr;
-
-        var it = self.ins_iterator_rev(n.lastblk);
-        while (it.next_rev()) |item| {
-            // NOTE: assumes that if there is at least one killed arg,
-            // it could fit the result. but consider "sar free_reg, fixed_rcx"
-            if (item.i.f.is_vreg or item.i.f.killed) {
-                if (item.i.res_type() == .intptr) {
-                    n_live_intptr -= 1;
+            {
+                var listit = n.putphi_list;
+                while (listit != NoRef) {
+                    const i = self.iref(listit) orelse return error.FLIRError;
+                    mark_ops_who_kill(self, i, &killed, &n_live_intptr);
+                    listit = i.next;
                 }
             }
-            mark_ops_who_kill(self, item.i, &killed, &n_live_intptr);
-            var opnext = item.i.next_as_op();
-            while (opnext != NoRef) {
-                const ii = self.iref(opnext) orelse return error.FLIRError;
-                mark_ops_who_kill(self, ii, &killed, &n_live_intptr);
-                opnext = ii.next;
+
+            var max_n_live_intptr = n_live_intptr;
+            std.debug.print("at the end but GOING UP: {} has {} outgoing\n", .{ ni, max_n_live_intptr });
+
+            var it = self.ins_iterator_rev(n.lastblk);
+            while (it.next_rev()) |item| {
+                // NOTE: assumes that if there is at least one killed arg,
+                // it could fit the result. but consider "sar free_reg, fixed_rcx"
+                if (item.i.f.is_vreg or item.i.f.killed) {
+                    if (item.i.res_type() == .intptr) {
+                        std.debug.print("in {}: op %{} did unproduce 1\n", .{ ni, item.ref });
+                        n_live_intptr -= 1;
+                    }
+                }
+                mark_ops_who_kill(self, item.i, &killed, &n_live_intptr);
+                var opnext = item.i.next_as_op();
+                while (opnext != NoRef) {
+                    const ii = self.iref(opnext) orelse return error.FLIRError;
+                    mark_ops_who_kill(self, ii, &killed, &n_live_intptr);
+                    opnext = ii.next;
+                }
+
+                max_n_live_intptr = @max(max_n_live_intptr, n_live_intptr);
+                std.debug.print("MAXXEN {}\n", .{max_n_live_intptr});
             }
 
-            max_n_live_intptr = @max(max_n_live_intptr, n_live_intptr);
-        }
+            //if (n_live_intptr != @popCount(n.live_in)) @panic("assume chaos");
 
-        //if (n_live_intptr != @popCount(n.live_in)) @panic("assume chaos");
+            // phis can only decrease n_live_intptr, no need to process them
+            // this is guaranteed to make max count flow upwards in the loop tree
+            n.max_pressure_maybe_loop = @max(n.max_pressure_maybe_loop, max_n_live_intptr);
+            if (n.loop > 0) {
+                std.debug.print("well, ni={} giving to loop={} that at least {}\n", .{ ni, n.loop, n.max_pressure_maybe_loop });
+                self.n.items[n.loop].max_pressure_maybe_loop = @max(self.n.items[n.loop].max_pressure_maybe_loop, n.max_pressure_maybe_loop);
+            }
 
-        // phis can only decrease n_live_intptr, no need to process them
-        // this is guaranteed to make max count flow upwards in the loop tree
-        n.max_pressure_maybe_loop = @max(n.max_pressure_maybe_loop, max_n_live_intptr);
-        if (n.loop > 0) {
-            self.n.items[n.loop].max_pressure_maybe_loop = @max(self.n.items[n.loop].max_pressure_maybe_loop, n.max_pressure_maybe_loop);
-        }
-
-        if (n.is_header) {
-            std.debug.print("HEDAD {} (parent {}) has MAX {}\n", .{ ni, n.loop, n.max_pressure_maybe_loop });
+            if (n.is_header) {
+                std.debug.print("HEDAD {} (parent {}) has MAX {}\n", .{ ni, n.loop, n.max_pressure_maybe_loop });
+            }
+            if (ni == 0) break;
         }
     }
 }
@@ -330,8 +339,10 @@ fn mark_ops_who_kill(self: *FLIR, i: *Inst, killed: *VRegFlag, n_live_intptr: *u
             }
             if (kill) {
                 if (ref.res_type() == .intptr) {
+                    std.debug.print("the op[{}] was %{} and unkilled\n", .{ i_op, op });
                     // NOTE: this assumes the "pessimisic" definition, see the comment at kill_op1 in inst.zig
                     n_live_intptr.* += 1;
+                    std.debug.print("so now {}, waow!\n", .{n_live_intptr.*});
                 }
                 if (i_op == 2) {
                     i.f.kill_op3 = true;

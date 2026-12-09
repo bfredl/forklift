@@ -1606,6 +1606,8 @@ pub fn test_analysis(self: *FLIR, comptime ABI: type, comptime check: bool, opts
     if (check) try self.check_ir_valid();
     if (check) try self.check_vregs();
 
+    // self.debug_print();
+    // try self.print_intervals();
     if (opts.dbg_regalloc) {
         try self.nextuse_expensive();
         self.debug_print();

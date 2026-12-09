@@ -78,7 +78,7 @@ pub fn main(init: std.process.Init) !void {
     defer mod.deinit_mem();
     try forklift.parse_mod(&mod, init.gpa, ir, .{
         .max_ipreg_use = 12,
-        .dbg_regalloc = true,
+        // .dbg_regalloc = true,
     });
     try mod.code.finalize();
     const func = try mod.get_func_ptr("main", TFunc);
