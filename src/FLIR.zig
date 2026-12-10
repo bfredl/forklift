@@ -1175,9 +1175,31 @@ pub fn wmin(self: *FLIR) !void {
             var wanted_w_vregs: VRegFlag = undefined;
             assert(n.npred > 1);
             const alive = w_vregs | n.live_in;
-            const cand = alive & n.used_vregs_maybe_loop;
-            const len_alive = @popCount(alive) + w_n_temp;
-            const len_cand = @popCount(cand) + w_n_temp;
+            const cand = alive & n.used_vregs_maybe_loop; // used inside the loop of this header.
+            // alive\Cand is now secondary
+            const len_alive = @popCount(alive) + w_n_temp; // any temporary at this point must be live
+            const len_cand = @popCount(cand) + w_n_temp; // and used in the header as it is a temp:D
+            print("HEADER {} has {} alive and {} candidates (note of which {} temp)\n", .{ ni, len_alive, len_cand, w_n_temp });
+            var left_slots: u32 = max_ipreg;
+            if (len_cand < max_ipreg) {
+                wanted_w_vregs = cand;
+                left_slots = max_ipreg - len_cand;
+            } else {
+                @panic("sort and pick");
+                // left_slots = 0; // probably right
+            }
+
+            const len_after = len_alive - len_cand;
+            if (left_slots > 0 and len_after > 0) {
+                print("now plz handle {} slots and {} after-candidates\n", .{ left_slots, len_after });
+                const t_estimate = n.max_pressure_maybe_loop - len_after;
+                print("also compare t_estimate={} to whatever the global limit {}\n", .{ t_estimate, max_ipreg });
+                if (t_estimate < max_ipreg) {
+                    print("so really max {}\n", .{max_ipreg - t_estimate});
+                    @panic("ded, actually fill in those");
+                }
+            }
+
             if (len_alive <= max_ipreg) {
                 // quick path for when ALL of "alive" fits in "w"
                 wanted_w_vregs = alive;
@@ -1189,8 +1211,10 @@ pub fn wmin(self: *FLIR) !void {
             } else {
                 @panic("sort and delet");
             }
-            // TODO: need to check edges separately??
-            if (wanted_w_vregs != w_vregs) {
+            // TODO: need to check edges separately, see 4.3 of Braun/Hack.
+            // question is if we we do CAN-INTO-links already hear and handle back-links
+            // later, so linear RPO order (but CFG semantics).
+            if (true) { // wanted_w_vregs != [wreg magically from preds]
                 print("loop header: finish this\n", .{});
                 missing = true;
                 w_vregs = wanted_w_vregs;
@@ -1611,7 +1635,7 @@ pub fn test_analysis(self: *FLIR, comptime ABI: type, comptime check: bool, opts
     if (opts.dbg_regalloc) {
         try self.nextuse_expensive();
         self.debug_print();
-        try self.print_intervals();
+        // try self.print_intervals();
         try self.print_xdot("/tmp/xdotter.dot");
         try self.wmin();
         std.process.exit(0);

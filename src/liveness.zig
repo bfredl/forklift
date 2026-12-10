@@ -243,6 +243,7 @@ pub fn calc_live(self: *FLIR) !void {
             // this is guaranteed to make max count flow upwards in the loop tree
             n.max_pressure_maybe_loop = @max(n.max_pressure_maybe_loop, max_n_live_intptr);
             if (n.loop > 0) {
+                // std.debug.print("well, ni={} giving to loop={} that at least {}\n", .{ ni, n.loop, n.max_pressure_maybe_loop });
                 self.n.items[n.loop].max_pressure_maybe_loop = @max(self.n.items[n.loop].max_pressure_maybe_loop, n.max_pressure_maybe_loop);
             }
 
