@@ -1212,6 +1212,7 @@ pub fn wmin(self: *FLIR) !void {
                 print("now plz handle {} slots and {} after-candidates\n", .{ left_slots, len_after });
                 const t_estimate = n.max_pressure_maybe_loop - len_after;
                 print("also compare t_estimate={} to whatever the global limit {}\n", .{ t_estimate, max_ipreg });
+                // TODO: fast path if n_pick >= len_after
                 if (t_estimate < max_ipreg) {
                     const n_pick = max_ipreg - t_estimate;
                     print("so really max {}\n", .{n_pick});
@@ -1228,22 +1229,13 @@ pub fn wmin(self: *FLIR) !void {
                     for (sort_list.items, 0..) |si, i| {
                         print("PICKA {}: {} which is %{}\n", .{ i, si, self.vregs.items[si.idx].ref });
                     }
+                    for (sort_list.items[0..n_pick]) |si| {
+                        wanted_w_vregs = wanted_w_vregs | (@as(VRegFlag, 1) << @intCast(si.idx));
+                    }
                     sort_list.items.len = 0;
-                    @panic("ded, actually fill in those");
                 }
             }
 
-            if (len_alive <= max_ipreg) {
-                // quick path for when ALL of "alive" fits in "w"
-                wanted_w_vregs = alive;
-            } else if (len_cand <= max_ipreg) {
-                wanted_w_vregs = cand;
-                if (len_cand < max_ipreg) {
-                    @panic("already this:p");
-                }
-            } else {
-                @panic("sort and delet");
-            }
             // TODO: need to check edges separately, see 4.3 of Braun/Hack.
             // question is if we we do CAN-INTO-links already hear and handle back-links
             // later, so linear RPO order (but CFG semantics).
@@ -1258,14 +1250,17 @@ pub fn wmin(self: *FLIR) !void {
 
             var iter = self.predIter(@intCast(ni));
             while (iter.next()) |p| {
-                print("{}, ", .{p});
                 const np = &self.n.items[p];
+                // TODO: after finishing the MIN algorithm, np.w_exit might not contain dead stuff maybe?
+                print("{}, 0x{x}\n", .{ p, np.w_exit & n.live_in });
                 w_all &= np.w_exit;
                 w_some |= np.w_exit;
             }
             w_some &= n.live_in; // don't revive dead stuff
+            //w_all &= n.live_in; // done above
             print("\n", .{});
             if (w_all != w_some) {
+                print("some: {x}, leftowers 0x{x}\n", .{ w_all, w_some & ~w_all });
                 @panic("ooooooooo");
             }
             w_vregs |= w_all;
