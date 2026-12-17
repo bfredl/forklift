@@ -43,7 +43,6 @@ pub const IntBinOp = defs.IntBinOp;
 pub const IntCond = defs.IntCond;
 
 gpa: Allocator,
-// TODO: unmanage all these:
 n: ArrayList(Node),
 b: ArrayList(Block),
 i: ArrayList(Inst),
@@ -1121,9 +1120,14 @@ fn check_ops_nextuse(self: *FLIR, ni: u16, i: *Inst, nu: []NUInt, pos_counter: N
 // can eventually be joined into pass over the blocks, provided that the dataflow pass
 // before contains everything we might need, like "max pressure of this loop"
 pub fn wmin(self: *FLIR) !void {
+    const nextuse = self.maybe_nextuse orelse @panic("STOMP CLAP YEAH");
+    const max_ipreg = @min(n_ipreg, self.max_ipreg_use);
+    // tricky, ideally we want to represent complex spill-intervals as new vregs,
+    // but this is the count used for the nextuse[ni*nv+vreg] allocaton
+    const nv = self.nvreg;
+
     // we missed something but went ahead;
     var missing = false;
-    const max_ipreg = @min(n_ipreg, self.max_ipreg_use);
 
     // really scoped per block, but reuse the memory..:D
     var alive_temps: ArrayList(struct {
@@ -1131,8 +1135,22 @@ pub fn wmin(self: *FLIR) !void {
         w: bool,
     }) = .empty;
     defer alive_temps.deinit(self.gpa);
+
+    // scoped to whatever needs to do a sort-and-pick
+    // leave it empty between occurences
+    const SortItem = struct {
+        idx: u16,
+        distance: u32, // or whatever cost
+        fn asc_distance(_: void, lhs: @This(), rhs: @This()) bool {
+            return lhs.distance < rhs.distance;
+        }
+    };
+    var sort_list: ArrayList(SortItem) = .empty;
+    defer sort_list.deinit(self.gpa);
+
     for (0.., self.n.items) |ni, *n| {
         print("wmin at {}\n", .{ni});
+        const nu = nextuse[nv * ni ..][0..nv];
 
         var w_vregs: VRegFlag = 0;
         var w_n_temp: u16 = 0;
@@ -1195,7 +1213,22 @@ pub fn wmin(self: *FLIR) !void {
                 const t_estimate = n.max_pressure_maybe_loop - len_after;
                 print("also compare t_estimate={} to whatever the global limit {}\n", .{ t_estimate, max_ipreg });
                 if (t_estimate < max_ipreg) {
-                    print("so really max {}\n", .{max_ipreg - t_estimate});
+                    const n_pick = max_ipreg - t_estimate;
+                    print("so really max {}\n", .{n_pick});
+                    const after = alive & ~cand;
+                    var left = after;
+                    while (left != 0) {
+                        const next_vreg = @ctz(left);
+                        left = left & ~(@as(VRegFlag, 1) << @intCast(next_vreg));
+                        const distance = nu[next_vreg];
+                        try sort_list.append(self.gpa, .{ .idx = next_vreg, .distance = distance });
+                    }
+                    // aschually, should be a "keep n_npick" insertion instead of sorting them all.
+                    std.sort.insertion(SortItem, sort_list.items, {}, SortItem.asc_distance);
+                    for (sort_list.items, 0..) |si, i| {
+                        print("PICKA {}: {} which is %{}\n", .{ i, si, self.vregs.items[si.idx].ref });
+                    }
+                    sort_list.items.len = 0;
                     @panic("ded, actually fill in those");
                 }
             }
