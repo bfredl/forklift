@@ -1155,6 +1155,7 @@ pub fn wmin(self: *FLIR) !void {
         var w_vregs: VRegFlag = 0;
         var w_n_temp: u16 = 0;
         alive_temps.items.len = 0;
+        var patch_preds = false;
 
         // NB: we process live_in after phi because of the loop_header condition
         var phi = n.phi_list;
@@ -1241,7 +1242,8 @@ pub fn wmin(self: *FLIR) !void {
             // later, so linear RPO order (but CFG semantics).
             if (true) { // wanted_w_vregs != [wreg magically from preds]
                 print("loop header: finish this\n", .{});
-                missing = true;
+                // maybe not, but we haven't actually checked non-loop preds
+                patch_preds = true;
                 w_vregs = wanted_w_vregs;
             }
         } else { // n.npred > 0, not loop header so all predecessors are known
@@ -1256,14 +1258,47 @@ pub fn wmin(self: *FLIR) !void {
                 w_all &= np.w_exit;
                 w_some |= np.w_exit;
             }
+            // I think they should be equivalent:p
+            const nip = self.n.items[ni].predlink;
+            const nup = nextuse[nv * nip ..][0..nv];
             w_some &= n.live_in; // don't revive dead stuff
             //w_all &= n.live_in; // done above
             print("\n", .{});
-            if (w_all != w_some) {
-                print("some: {x}, leftowers 0x{x}\n", .{ w_all, w_some & ~w_all });
-                @panic("ooooooooo");
-            }
             w_vregs |= w_all;
+            const used = w_n_temp + @popCount(w_vregs);
+            if (w_all != w_some and used < max_ipreg) {
+                // TODO: tricky ordering with phi:s:p
+                const cand = w_some & ~w_all;
+                const n_cand = @popCount(cand);
+                const n_pick = @min(max_ipreg - used, n_cand);
+                print("some: {x}, leftowers 0x{x}, pick {}\n", .{ w_all, w_some & ~w_all, n_pick });
+
+                var left = cand;
+                while (left != 0) {
+                    const next_vreg = @ctz(left);
+                    left = left & ~(@as(VRegFlag, 1) << @intCast(next_vreg));
+                    const distance = nup[next_vreg];
+                    try sort_list.append(self.gpa, .{ .idx = next_vreg, .distance = distance });
+                }
+                // aschually, should be a "keep n_npick" insertion instead of sorting them all.
+                std.sort.insertion(SortItem, sort_list.items, {}, SortItem.asc_distance);
+                for (sort_list.items, 0..) |si, i| {
+                    print("JOIN-PICKA {}: {} which is %{}\n", .{ i, si, self.vregs.items[si.idx].ref });
+                }
+                for (sort_list.items[0..n_pick]) |si| {
+                    w_vregs = w_vregs | (@as(VRegFlag, 1) << @intCast(si.idx));
+                }
+
+                patch_preds = true;
+            }
+        }
+
+        // NODE-STITCHING 1: this handles GAD-predececors, eg all preds of a normal join
+        // and the out-of-loop preds of a loop header (can be more than one, but at least one)
+        // NOT loop backlings, those are handled at the loop leaf nodes..
+        if (patch_preds) {
+            assert(n.npred > 1);
+            missing = true; // missing the track that retains THE BOOM
         }
 
         var it = self.ins_iterator(n.firstblk);
