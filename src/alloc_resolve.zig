@@ -185,7 +185,7 @@ pub fn alloc_inst(self: *FLIR, comptime ABI: type, node: u16, iid: u16, free_reg
 
     if (i.vreg()) |vreg| {
         const v = self.vregs.items[vreg];
-        const imask = v.live_in;
+        const imask = v.live_in_nf;
         conflicts |= v.conflicts; // fixed reg conflicts
         // This O(n_intervals^2) check exists in Wimmer, Mössenböck (2005)
         // but is DELETED in Wimmer, Franz (2010) which is what we are doing
@@ -197,7 +197,7 @@ pub fn alloc_inst(self: *FLIR, comptime ABI: type, node: u16, iid: u16, free_reg
             if (vreg == ivreg) continue;
             const vr = self.iref(vref.ref).?;
             if (vr.mckind != reg_kind) continue;
-            if ((imask & vref.live_in) != 0) {
+            if ((imask & vref.live_in_nf) != 0) {
                 // mckind checked above
                 if (usable_regs[vr.mcidx]) {
                     if (reg_kind == .ipreg) {

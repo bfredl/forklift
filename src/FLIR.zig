@@ -82,7 +82,7 @@ nvreg: u16 = 0,
 vregs: ArrayList(struct {
     ref: u16,
     def_node: u16,
-    live_in: NodeFlag = 0,
+    live_in_nf: NodeFlag = 0,
     //  used: NodeFlag = 0,
     conflicts: u16 = 0, // regs of the class (IP or VF) which cannot be used
 }) = .empty,
