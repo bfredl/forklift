@@ -72,13 +72,19 @@ unsealed: bool = true,
 
 // variables 2.0: virtual registero
 // vregs is any result which is live outside of its defining node, that's it.
+// actually a bit more depending on the phase: if ref has ipreg or avxreg class
+// then it expresses the the hope/belief that "This ref can be stored in the same
+// hardware register during the entire live range". Then the interval splitting
+// phase can be thought as a realiti checker which divides vregs into smaller
+// vregs and temporaries (the o.g. ref will keep the same vreg number,
+// but it it will lose live_in precence to spill regions).
 nvreg: u16 = 0,
 vregs: ArrayList(struct {
     ref: u16,
     def_node: u16,
     live_in: NodeFlag = 0,
     //  used: NodeFlag = 0,
-    conflicts: u16 = 0,
+    conflicts: u16 = 0, // regs of the class (IP or VF) which cannot be used
 }) = .empty,
 
 // 8-byte slots in stack frame
@@ -1119,6 +1125,18 @@ fn check_ops_nextuse(self: *FLIR, ni: u16, i: *Inst, nu: []NUInt, pos_counter: N
 // TODO: this is early in the Cognitive Process, but I think that "wmin" and "scan_alloc"
 // can eventually be joined into pass over the blocks, provided that the dataflow pass
 // before contains everything we might need, like "max pressure of this loop"
+//
+// dec 2026: actually this should NOT be joined with scan_alloc. Rather calc_live
+// will no longer populate vreg[i].conflicts[reg_id]. the interval
+// splitter (wmin or otherwise) will instead populate these for the smaller
+// intervals which now are asserted to fit in a register.
+// Then "scan_alloc" can make use of exact "scan_alloc" values
+//
+// also General note: in the dec 2026 iteration, spill-slot ranges will not be reified,
+// %new_ref = reload [SLOT] might have a hint for the og %ref but there are
+// no tracking what "%! = spill SLOT, %ref" filled the slot via phi:s or otherwise.
+// wmin just promises this by fiat (kinda, SLOTS become foreign mems and only peephole
+// opts of the smaller %[new_]ref ranges are admissable).
 pub fn wmin(self: *FLIR) !void {
     const nextuse = self.maybe_nextuse orelse @panic("STOMP CLAP YEAH");
     const max_ipreg = @min(n_ipreg, self.max_ipreg_use);
@@ -1299,6 +1317,22 @@ pub fn wmin(self: *FLIR) !void {
         if (patch_preds) {
             assert(n.npred > 1);
             missing = true; // missing the track that retains THE BOOM
+        }
+
+        {
+            var left = n.live_in;
+            while (left != 0) {
+                const next_vreg = @ctz(left);
+                left = left & ~(@as(VRegFlag, 1) << @intCast(next_vreg));
+
+                if (self.vregs.items[next_vreg].conflicts != 0) {
+                    @panic("see conflict TODO at top o this function");
+                }
+
+                @panic("PIPP"); // actually check for liveranges to delet
+            }
+
+            // TODO: torture: move transpose of vreg.live_in to after wmin()!!!
         }
 
         var it = self.ins_iterator(n.firstblk);
