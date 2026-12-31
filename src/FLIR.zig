@@ -1239,7 +1239,7 @@ pub fn wmin(self: *FLIR) !void {
                     var left = after;
                     while (left != 0) {
                         const next_vreg = @ctz(left);
-                        left = left & ~(@as(VRegFlag, 1) << @intCast(next_vreg));
+                        left &= ~(@as(VRegFlag, 1) << @intCast(next_vreg));
                         const distance = nu[next_vreg];
                         try sort_list.append(self.gpa, .{ .idx = next_vreg, .distance = distance });
                     }
@@ -1294,7 +1294,7 @@ pub fn wmin(self: *FLIR) !void {
                 var left = cand;
                 while (left != 0) {
                     const next_vreg = @ctz(left);
-                    left = left & ~(@as(VRegFlag, 1) << @intCast(next_vreg));
+                    left &= ~(@as(VRegFlag, 1) << @intCast(next_vreg));
                     const distance = nup[next_vreg];
                     try sort_list.append(self.gpa, .{ .idx = next_vreg, .distance = distance });
                 }
@@ -1323,13 +1323,17 @@ pub fn wmin(self: *FLIR) !void {
             var left = n.live_in;
             while (left != 0) {
                 const next_vreg = @ctz(left);
-                left = left & ~(@as(VRegFlag, 1) << @intCast(next_vreg));
+                const vreg_flag = (@as(VRegFlag, 1) << @intCast(next_vreg));
+                left &= ~vreg_flag;
 
                 if (self.vregs.items[next_vreg].conflicts != 0) {
                     @panic("see conflict TODO at top o this function");
                 }
 
-                @panic("PIPP"); // actually check for liveranges to delet
+                if (w_vregs & vreg_flag == 0) {
+                    // spilled, not live at node entry anymore
+                    n.live_in &= ~vreg_flag;
+                }
             }
 
             // TODO: torture: move transpose of vreg.live_in to after wmin()!!!

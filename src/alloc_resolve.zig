@@ -22,8 +22,22 @@ pub fn scan_alloc(self: *FLIR, comptime ABI: type, opts: defs.CFOOptions) !void 
     const reg_first_save = 9;
     var highest_used: u8 = 0;
 
-    print("refett \n", .{});
+    // TODO: this is only used in one place which we might get DELET after handling args properly in wmin()
+    for (0.., self.n.items) |ni, *n| {
+        // transpose the node.live_in[vreg] bitfield into vreg.live_in_nf[node] bitfield
+        for (self.vregs.items, 0..) |*v, vi| {
+            if ((n.live_in & defs.vreg_flag(@intCast(vi))) != 0) {
+                v.live_in_nf |= defs.node_flag(@intCast(ni));
+            }
+            if (false) {
+                if ((n.used_vregs_maybe_loop & defs.vreg_flag(@intCast(vi))) != 0) {
+                    v.used |= defs.node_flag(@intCast(ni));
+                }
+            }
+        }
+    }
 
+    print("refett \n", .{});
     for (0.., self.n.items) |nir, *n| {
         const ni = uv(nir);
         // registers currently free.

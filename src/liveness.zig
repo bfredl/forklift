@@ -187,17 +187,6 @@ pub fn calc_live(self: *FLIR) !void {
         var ni: u16 = uv(self.n.items.len - 1);
         while (true) : (ni -= 1) {
             const n = &self.n.items[ni];
-            // transpose the node.live_in[vreg] bitfield into vreg.live_in_nf[node] bitfield
-            for (self.vregs.items, 0..) |*v, vi| {
-                if ((n.live_in & vreg_flag(@intCast(vi))) != 0) {
-                    v.live_in_nf |= node_flag(@intCast(ni));
-                }
-                if (false) {
-                    if ((n.used_vregs_maybe_loop & vreg_flag(@intCast(vi))) != 0) {
-                        v.used |= node_flag(@intCast(ni));
-                    }
-                }
-            }
 
             var live_out: VRegFlag = 0;
             for (n.s) |s| {
